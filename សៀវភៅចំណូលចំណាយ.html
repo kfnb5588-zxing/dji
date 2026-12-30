@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>សៀវភៅចំណូលចំណាយ</title>
+<meta name="claude:search" content="A shared Khmer income and expense tracker. People record daily amounts in riel or dollars with a category and note, then review monthly totals and history. Also a household budget book or cash diary.">
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14263d;--mute:#5a6b80;--line:#d3dce6;--brand:#1f4e8c;--on:#fff;--in:#12785a;--out:#b23a5b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101826;--card:#19243a;--ink:#e8eef7;--mute:#9aabc2;--line:#2e3d57;--brand:#8db8f2;--on:#0e1a2c;--in:#5fd0a8;--out:#f28ca8}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101826;--card:#19243a;--ink:#e8eef7;--mute:#9aabc2;--line:#2e3d57;--brand:#8db8f2;--on:#0e1a2c;--in:#5fd0a8;--out:#f28ca8}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Kantumruy Pro","Khmer OS",sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:1.35rem;margin:4px 0 12px}h2{font-size:1rem;margin:20px 0 6px}
+section,form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.85rem;color:var(--mute);margin-top:8px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;min-width:0}
+button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--brand)}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.on,#save{background:var(--brand);color:var(--on);border-color:var(--brand);font-weight:700}
+#save{margin-top:14px}
+table{width:100%;border-collapse:collapse}td,th{text-align:right;padding:5px 0;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}
+.in{color:var(--in)}.out{color:var(--out)}
+.item{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
+.item div{flex:1;min-width:0;overflow-wrap:anywhere}.item small{display:block;color:var(--mute)}
+.item button{width:auto;padding:2px 8px;font-size:.8rem}
+#msg{color:var(--out);min-height:1.7em;margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>សៀវភៅចំណូលចំណាយ</h1>
+<p id="msg" role="status">កំពុងភ្ជាប់…</p>
+<form id="f">
+ <div class="row"><button type="button" data-t="out" class="on">ចំណាយ</button><button type="button" data-t="in">ចំណូល</button></div>
+ <label for="amt">ចំនួនទឹកប្រាក់</label>
+ <div class="row"><input id="amt" type="number" inputmode="decimal" min="0.01" step="any" required><select id="cur" aria-label="រូបិយប័ណ្ណ"><option value="KHR">រៀល ៛</option><option value="USD">ដុល្លារ $</option></select></div>
+ <label for="cat">ប្រភេទ</label><select id="cat"></select>
+ <label for="note">ចំណាំ (ចាយលើអ្វី / បានពីណា)</label><input id="note" maxlength="200">
+ <div class="row"><div><label for="date">ថ្ងៃខែ</label><input id="date" type="date" required></div><div><label for="who">អ្នកកត់ត្រា</label><input id="who" maxlength="30" placeholder="ឈ្មោះអ្នក"></div></div>
+ <button id="save" disabled>រក្សាទុក</button>
+</form>
+<section>
+ <label for="month">មើលតាមខែ</label><input id="month" type="month">
+ <table id="sum"></table>
+ <h2>ចំណាយតាមប្រភេទ</h2><table id="cats"></table>
+</section>
+<section><h2 style="margin-top:0">ប្រវត្តិ</h2><div id="list"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const CATS={out:["ម្ហូបអាហារ","ធ្វើដំណើរ","ផ្ទះ ទឹក ភ្លើង","ទិញឥវ៉ាន់","សុខភាព","ការសិក្សា","កម្សាន្ត","ផ្សេងៗ"],in:["ប្រាក់ខែ","លក់ដូរ","ប្រាក់បន្ថែម","ផ្សេងៗ"]};
+let type="out",entries=[],db=null,armed=null;
+const now=new Date(),today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$("date").value=today;$("month").value=today.slice(0,7);
+try{$("who").value=localStorage.getItem("who")||""}catch(e){}
+function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
+function money(v,c){const s=v.toLocaleString("en-US",{maximumFractionDigits:2});return c==="USD"?"$"+s:s+"៛"}
+function setType(t){type=t;document.querySelectorAll("[data-t]").forEach(b=>b.className=b.dataset.t===t?"on":"");$("cat").replaceChildren(...CATS[t].map(c=>el("option",c)))}
+document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>setType(b.dataset.t));
+function row(cells){const tr=el("tr");cells.forEach(([t,c,h])=>tr.append(el(h?"th":"td",t,c)));return tr}
+function render(){
+ const m=$("month").value,rows=entries.filter(e=>!m||String(e.date).startsWith(m));
+ const tot={KHR:{in:0,out:0},USD:{in:0,out:0}},by={};
+ rows.forEach(e=>{if(!tot[e.cur]||!(e.type in tot[e.cur]))return;const a=Number(e.amount)||0;tot[e.cur][e.type]+=a;if(e.type==="out"){by[e.cat]=by[e.cat]||{KHR:0,USD:0};by[e.cat][e.cur]+=a}});
+ $("sum").replaceChildren(row([["",null,1],["រៀល",null,1],["ដុល្លារ",null,1]]),
+  ...[["ចំណូល","in"],["ចំណាយ","out"]].map(([n,k])=>row([[n],[money(tot.KHR[k],"KHR"),k],[money(tot.USD[k],"USD"),k]])),
+  row([["នៅសល់",null,1],...["KHR","USD"].map(c=>[money(tot[c].in-tot[c].out,c),null,1])]));
+ const cats=Object.entries(by).map(([n,v])=>row([[n],[v.KHR?money(v.KHR,"KHR"):"–"],[v.USD?money(v.USD,"USD"):"–"]]));
+ $("cats").replaceChildren(...(cats.length?cats:[row([["មិនទាន់មានចំណាយ"]])]));
+ const items=rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||b.ts-a.ts).map(e=>{
+  const d=el("div",null,"item"),info=el("div");
+  info.append(el("strong",e.cat),el("small",[e.note,e.date,e.by].filter(Boolean).join(" | ")));
+  const del=el("button",armed===e.id?"បញ្ជាក់លុប":"លុប");del.type="button";
+  del.onclick=async()=>{if(armed!==e.id){armed=e.id;render();return}armed=null;try{await db.doc("entries/"+e.id).delete()}catch(x){$("msg").textContent="លុបមិនបានទេ។ អ្នកប្រហែលជាគ្មានសិទ្ធិកែ។"}};
+  d.append(info,el("strong",(e.type==="in"?"+":"−")+money(Number(e.amount)||0,e.cur),e.type==="in"?"in":"out"),del);return d});
+ $("list").replaceChildren(...(items.length?items:[el("p","មិនទាន់មានកំណត់ត្រាក្នុងខែនេះ។ សូមបន្ថែមខាងលើ។")]));
+}
+$("month").onchange=render;
+$("f").onsubmit=async ev=>{
+ ev.preventDefault();if(!db)return;
+ const amount=Number($("amt").value);if(!(amount>0))return;
+ const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+ const data={type,amount,cur:$("cur").value,cat:$("cat").value,note:$("note").value.trim(),date:$("date").value,by:$("who").value.trim(),ts:Date.now()};
+ try{localStorage.setItem("who",data.by)}catch(e){}
+ $("save").disabled=true;$("msg").textContent="កំពុងរក្សាទុក…";
+ try{await db.doc("entries/"+id).set(data);$("amt").value="";$("note").value="";$("month").value=data.date.slice(0,7);$("msg").textContent="";render()}
+ catch(e){$("msg").textContent="រក្សាទុកមិនបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត ឬសិទ្ធិកែ រួចសាកម្ដងទៀត។"}
+ $("save").disabled=false;
+};
+setType("out");render();
+(async()=>{
+ db=window.claude?await window.claude.use("db"):null;
+ if(!db){$("msg").textContent="មិនអាចរក្សាទុកបានទេ។ សូមចូលគណនី Claude រួចបើកម្ដងទៀត។";return}
+ db.collection("entries").onSnapshot(s=>{entries=s.docs.map(d=>({...d.data(),id:d.id}));$("save").disabled=false;$("msg").textContent="";render()},
+  ()=>{$("msg").textContent="ទាញទិន្នន័យមិនបានទេ។ សូមបិទ រួចបើកម្ដងទៀត។"});
+})();
+</script>
+</body>
+</html>
